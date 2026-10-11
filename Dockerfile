@@ -21,7 +21,7 @@ FROM nginxinc/nginx-unprivileged:alpine AS runtime
 
 USER root
 
-RUN apk upgrade --no-cache pcre2
+RUN apk upgrade --no-cache pcre2 tiff
 
 USER 101
 
