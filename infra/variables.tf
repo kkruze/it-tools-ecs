@@ -69,3 +69,15 @@ variable "domain_name" {
   description = "Fully qualified domain name for the application"
   default     = "tm.magidali.com"
 }
+
+variable "ecs_task_cpu" {
+  type        = number
+  description = "Fargate CPU units for the IT-Tools task"
+  default     = 256
+}
+
+variable "ecs_task_memory" {
+  type        = number
+  description = "Fargate memory in MiB for the IT-Tools task"
+  default     = 512
+}

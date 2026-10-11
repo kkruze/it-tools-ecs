@@ -1,0 +1,16 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-yaml
+        files: ^(\.github/workflows/.*\.(yaml|yml)|\.pre-commit-config\.yaml)$
+      - id: end-of-file-fixer
+        files: ^(\.github/workflows/.*\.(yaml|yml)|\.pre-commit-config\.yaml|infra/.*\.tf)$
+      - id: trailing-whitespace
+        files: ^(\.github/workflows/.*\.(yaml|yml)|\.pre-commit-config\.yaml|infra/.*\.tf)$
+      - id: check-merge-conflict
+
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.108.1
+    hooks:
+      - id: terraform_fmt

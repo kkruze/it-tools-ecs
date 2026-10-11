@@ -12,6 +12,16 @@ variable "image_uri" {
   description = "Container image URI used by the ECS task"
 }
 
+variable "task_cpu" {
+  type        = number
+  description = "Fargate CPU units for the ECS task"
+}
+
+variable "task_memory" {
+  type        = number
+  description = "Fargate memory in MiB for the ECS task"
+}
+
 variable "private_subnet_ids" {
   type        = list(string)
   description = "Private subnet IDs where ECS Fargate tasks will run"

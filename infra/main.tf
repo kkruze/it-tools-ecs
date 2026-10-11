@@ -38,6 +38,8 @@ module "ecs" {
   project_name       = var.project_name
   aws_region         = var.aws_region
   image_uri          = "${data.aws_ecr_repository.app.repository_url}:${var.image_tag}"
+  task_cpu           = var.ecs_task_cpu
+  task_memory        = var.ecs_task_memory
   private_subnet_ids = module.vpc.private_subnet_ids
   ecs_sg_id          = module.security.ecs_sg_id
   target_group_arn   = module.alb.target_group_arn
