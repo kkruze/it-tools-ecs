@@ -1,10 +1,12 @@
 # IT-Tools on AWS ECS
 
-A production-style DevOps project that deploys **IT-Tools** to **AWS ECS Fargate** using Docker, Terraform, GitHub Actions, Route 53, ACM, and Amazon ECR.
+A production-style DevOps portfolio project that deployed **IT-Tools** on **AWS ECS Fargate** using Docker, Terraform, GitHub Actions, Amazon ECR, Route 53, and ACM.
+
+Terraform provisioned **37 runtime resources**. After the ECS deployment passed its public HTTPS health check, I **intentionally decommissioned the runtime stack** to avoid ongoing charges for resources such as Fargate tasks, the Application Load Balancer, and the NAT Gateway.
 
 The project demonstrates a complete infrastructure and deployment lifecycle:
 
-**build → test → scan → provision → deploy → validate → destroy**
+**build → scan → publish → smoke-test → provision → deploy → validate → destroy**
 
 ## Architecture
 
@@ -12,17 +14,21 @@ The project demonstrates a complete infrastructure and deployment lifecycle:
 
 ### Application Flow
 
-`User → Route 53 → HTTPS ALB → Target Group → ECS Fargate → NGINX → IT-Tools`
+Route 53 resolves the custom domain to the Application Load Balancer.
+
+`Client → HTTPS ALB → Target Group → ECS Fargate → NGINX → IT-Tools`
 
 ### Deployment Flow
 
-`GitHub → GitHub Actions → AWS OIDC / IAM → Docker → ECR → Terraform → ECS Fargate`
+`GitHub Actions builds and verifies an ECR image → Manual Terraform deployment selects its Git SHA → ECS Fargate`
 
-## Live Demo
+## Recorded AWS Demo
 
-![Live Demo](docs/screenshots/live-demo.gif)
+![Recorded AWS demo](docs/screenshots/live-demo.gif)
 
-The demo shows the application running through the custom HTTPS domain and responding normally during live use.
+The recording shows IT-Tools running on ECS Fargate through its custom HTTPS domain. The original runtime was torn down after validation.
+
+[Successful ECS deployment and health check](https://github.com/kkruze/it-tools-ecs/actions/runs/37100393369) · [Successful runtime teardown](https://github.com/kkruze/it-tools-ecs/actions/runs/37104752140)
 
 ## What I Built
 
@@ -34,13 +40,13 @@ The demo shows the application running through the custom HTTPS domain and respo
 - Configured HTTP to HTTPS redirection
 - Added TLS using AWS Certificate Manager
 - Connected `tm.magidali.com` through Route 53
-- Provisioned AWS infrastructure using modular Terraform
+- Provisioned 37 runtime resources using modular Terraform
 - Stored Docker images in Amazon ECR
 - Tagged Docker images using the Git commit SHA
 - Used GitHub Actions OIDC authentication instead of long-lived AWS credentials
 - Added pre-deployment container health testing
-- Added Trivy vulnerability scanning
-- Added Terraform validation with TFLint and Checkov
+- Added Trivy image scanning and used Checkov during Terraform development
+- Added Terraform formatting and validation checks, TFLint, and pull request plans
 - Added post-deployment `/health` verification
 - Used Amazon S3 for remote Terraform state
 - Added a manually triggered Terraform destroy workflow for runtime infrastructure
@@ -49,7 +55,7 @@ The demo shows the application running through the custom HTTPS domain and respo
 
 ### Pull Request Validation
 
-Pull requests targeting `main` run:
+[Terraform Plan](.github/workflows/plan.yaml) checks pull requests targeting `main`:
 
 ```text
 terraform fmt
@@ -61,51 +67,27 @@ TFLint
 terraform plan
 ```
 
-### Deployment Pipeline
+### Build, Scan, Publish & Smoke-Test
 
-A push to `main` triggers:
+[Build and Push Image](.github/workflows/build-and-push.yml) runs when application or container build files change on `main`, or when started manually. It builds a `linux/amd64` image, scans it with Trivy, and pushes it to ECR with the Git commit SHA as the tag. A separate job pulls that exact image, starts it, and checks `/health`. Run the ECS deployment after this check passes.
 
-```text
-Build Docker Image
-        ↓
-Run Container
-        ↓
-Test /health
-        ↓
-Trivy Security Scan
-        ↓
-Push SHA-Tagged Image to ECR
-        ↓
-Terraform Plan
-        ↓
-Terraform Apply
-        ↓
-Deploy to ECS Fargate
-        ↓
-Verify Live /health Endpoint
-```
-
-### Successful Deployment Workflow
-
-The complete GitHub Actions deployment completed successfully across the build, infrastructure deployment, and post-deployment health-check stages.
-
-![Successful Deployment Workflow](docs/screenshots/deploy-workflow.png)
-
-### Build, Test, Scan & Push
-
-The build stage authenticates to AWS through OIDC, builds the production Docker image, starts the container for validation, checks `/health`, scans the image with Trivy, and pushes the SHA-tagged image to Amazon ECR.
+[Successful image build and smoke test](https://github.com/kkruze/it-tools-ecs/actions/runs/38100071948)
 
 ![Build and Push Pipeline](docs/screenshots/build-and-push.png)
 
-### Terraform Deployment
+### Deploy to ECS
 
-After the container image is published, Terraform initializes the remote state, generates a deployment plan, applies the infrastructure changes, and deploys the updated task revision to ECS Fargate.
+[Terraform Deploy](.github/workflows/deploy.yml) is started manually with the SHA tag of an image already in ECR. It initializes Terraform, creates and applies the plan, then checks the HTTPS `/health` endpoint. A push to `main` does not deploy to ECS.
+
+These screenshots show a successful earlier deployment.
+
+![Successful Deployment Workflow](docs/screenshots/deploy-workflow.png)
 
 ![Terraform Deployment](docs/screenshots/terraform-deploy.png)
 
 ### Infrastructure Destroy
 
-Runtime infrastructure can be removed through a manually triggered GitHub Actions workflow:
+Runtime infrastructure can be removed through the manually triggered [Destroy AWS Infrastructure](.github/workflows/destroy.yml) workflow:
 
 ```text
 GitHub Actions
@@ -163,22 +145,24 @@ A single NAT Gateway provides outbound connectivity for the private subnets whil
 ## Security
 
 - GitHub Actions authenticates to AWS using OIDC
-- No long-lived AWS access keys are stored in GitHub
+- The workflows assume an AWS IAM role with temporary credentials; they don’t require long-lived AWS access keys
 - ECS tasks run inside private subnets
 - ECS tasks have no public IP
 - HTTPS is provided through AWS ACM
 - HTTP traffic is redirected to HTTPS
 - ECS accepts application traffic only from the ALB security group
-- Docker images are scanned with Trivy before deployment
-- ECR image tags are configured as immutable
-- Terraform is checked using TFLint and Checkov
+- Trivy blocks image publication on HIGH or CRITICAL OS and library findings that have a fix available
+- ECR uses immutable image tags and is configured to scan on push
+- Pull requests run Terraform formatting and validation checks, TFLint, and a plan
 - Application health is verified before and after deployment
+
+**Checkov development scans:** Local Terraform scans went from **58 passed / 20 failed** to **67 passed / 11 failed** after hardening changes, including security-group descriptions, immutable ECR tags, and invalid-header filtering on the ALB. These are historical scan results; Checkov is not a gate in the current GitHub Actions workflows.
 
 ## Challenges & Solutions
 
 ### Docker Architecture Mismatch
 
-The Docker image was initially built on Apple Silicon, which caused an architecture mismatch when deploying to ECS.
+A local Docker build on Apple Silicon can produce an ARM image, while this project deploys an `amd64` image to ECS.
 
 **Solution:** Built the production image explicitly for `linux/amd64` using Docker Buildx.
 
@@ -190,9 +174,9 @@ The target group initially failed health checks because the application did not 
 
 ### Container Vulnerability Detected in CI
 
-Trivy blocked deployment after detecting a HIGH severity vulnerability in the Alpine `pcre2` package.
+Trivy [blocked image publication](https://github.com/kkruze/it-tools-ecs/actions/runs/37093551032) after detecting a HIGH-severity vulnerability in Alpine’s `pcre2` package.
 
-**Solution:** Updated the vulnerable package during the Docker build, rebuilt the image, and verified that the Trivy security scan passed before deployment continued.
+**Solution:** Updated the package during the Docker build. The [subsequent run](https://github.com/kkruze/it-tools-ecs/actions/runs/37100393369) passed the Trivy scan, deployed to ECS, and passed the HTTPS health check.
 
 ### Secure GitHub-to-AWS Authentication
 
@@ -222,7 +206,7 @@ The public HTTPS health endpoint returned a successful response.
 
 ### Infrastructure Destroy
 
-The Terraform destroy workflow successfully removed the runtime AWS infrastructure after testing and documentation were completed.
+The Terraform destroy workflow confirmed that all **37 runtime resources** were removed after deployment and validation. The Terraform bootstrap configuration is separate from that runtime stack.
 
 ![Destroy Workflow](docs/screenshots/destroy-workflow.png)
 
@@ -232,9 +216,10 @@ The Terraform destroy workflow successfully removed the runtime AWS infrastructu
 .
 ├── .github/
 │   └── workflows/
+│       ├── build-and-push.yml
 │       ├── deploy.yml
 │       ├── destroy.yml
-│       └── plan.yml
+│       └── plan.yaml
 │
 ├── app/
 │
@@ -281,7 +266,7 @@ The Terraform destroy workflow successfully removed the runtime AWS infrastructu
 
 **Containers:** Docker, Docker Buildx, NGINX
 
-**Security & Validation:** Trivy, Checkov, TFLint
+**Security & Validation:** Trivy, Terraform validation, TFLint, Checkov (local development)
 
 **Application:** IT-Tools
 
